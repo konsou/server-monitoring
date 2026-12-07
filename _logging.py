@@ -4,6 +4,7 @@ from typing import Union
 
 FORMAT_STRING = "[%(asctime)s] %(levelname)-8s %(message)s"
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+LOGGER_NAME = "server-monitoring"
 
 
 LogLevel = Union[
@@ -39,7 +40,7 @@ class ColorFormatter(logging.Formatter):
 def configure_logger(
     log_file: str,
     level: LogLevel = logging.INFO,
-    name: str = "server-monitoring",
+    name: str = LOGGER_NAME,
     stdout: bool = True,
 ) -> logging.Logger:
     logging.basicConfig(
@@ -54,3 +55,7 @@ def configure_logger(
         stdout_handler.setFormatter(ColorFormatter())
         logger.addHandler(stdout_handler)
     return logger
+
+
+def get_logger(name: str = LOGGER_NAME) -> logging.Logger:
+    return logging.getLogger(name)
