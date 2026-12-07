@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
+import json
 import subprocess
 import sys
 from typing import NamedTuple, Tuple, List
 
 from _discord import log_and_notify_discord
 from _load_settings import _load_settings
+from _logging import get_logger
 
 try:
     from tabulate import tabulate
@@ -45,19 +47,43 @@ def _parse_and_filter_entries(
     return tuple(tmp_entries)
 
 
-def zpool_free_space() -> Tuple[DeviceEntry, ...]:
+def zfs_free_space() -> Tuple[DeviceEntry, ...]:
     try:
-        entries = (
+        zfs_list_output = (
+            # zpool list does not show useful free space info, use zfs list
             subprocess.run(
-                ["zpool", "list", "-Hp", "-o", "name,free"], stdout=subprocess.PIPE
-            )
-            .stdout.decode("utf-8")
-            .splitlines()
+                [
+                    "zfs",
+                    "list",
+                    "-d",
+                    "0",
+                    "-H",
+                    "-o",
+                    "name,avail",
+                    "--json",
+                    "--json-int",
+                ],
+                stdout=subprocess.PIPE,
+            ).stdout.decode("utf-8")
         )
+        zfs_output_parsed = json.loads(zfs_list_output)
     except FileNotFoundError:
         # zfs not installed, zpool command not available
+        get_logger().error("zfs command not found")
         return ()
-    return _parse_and_filter_entries(entries, is_zfs=True)
+    except json.JSONDecodeError:
+        get_logger().error("JSON decode error when parsing zfs free space")
+        return ()
+
+    entries = []
+    for k, v in zfs_output_parsed["datasets"].items():
+        if k in SETTINGS.exclude_paths:
+            entries.append(DeviceEntry(k, free_space=IGNORED, ignored=True))
+            continue
+        free = v["properties"]["available"]["value"] // 1024
+        entries.append(DeviceEntry(k, free_space=free, ignored=False))
+
+    return tuple(entries)
 
 
 def devices_free_space() -> Tuple[DeviceEntry, ...]:
@@ -77,8 +103,8 @@ def devices_free_space() -> Tuple[DeviceEntry, ...]:
     )
 
     df_results = _parse_and_filter_entries(entries)
-    zpool_results = zpool_free_space()
-    return df_results + zpool_results
+    zfs_results = zfs_free_space()
+    return df_results + zfs_results
 
 
 has_alerts = False
